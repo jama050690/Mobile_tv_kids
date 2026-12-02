@@ -56,12 +56,6 @@ android {
 
     buildTypes {
         release {
-            // Faqat haqiqiy telefon protsessorlari (ARM). x86_64 — faqat emulyator uchun,
-            // release'da kerak emas: AAB/APK hajmi ~1/3 ga kamayadi.
-            ndk {
-                abiFilters.clear()
-                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
-            }
             // key.properties bo'lsa — haqiqiy release kalit (Google Play uchun).
             // Bo'lmasa — debug kalit (faqat lokal sinov; Play Store bunday faylni QABUL QILMAYDI).
             signingConfig = if (keystorePropertiesFile.exists()) {

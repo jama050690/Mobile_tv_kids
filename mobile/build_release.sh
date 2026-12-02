@@ -3,18 +3,21 @@
 #   --obfuscate           Dart kodini chalkashtiradi (hajm kichrayadi, kodni o'qish qiyinlashadi)
 #   --split-debug-info    debug belgilarini ilovadan chiqarib, build/symbols'ga saqlaydi
 #                         (crash log'larni o'qish uchun SAQLAB QO'YING: flutter symbolize)
+#   --target-platform     faqat ARM (x86_64 emulyator kodi tashlab yuboriladi)
 #   --split-per-abi       APK har protsessor uchun alohida (telefonga faqat bittasi kerak)
 set -euo pipefail
 cd "$(dirname "$0")"
 
 SYMBOLS=build/symbols
+# Faqat haqiqiy telefon protsessorlari (ARM). x86_64 — faqat emulyator uchun, release'da kerak emas
+ANDROID_TARGETS=android-arm,android-arm64
 flutter pub get
 
 echo "== Android App Bundle (Google Play)"
-flutter build appbundle --release --obfuscate --split-debug-info=$SYMBOLS/android
+flutter build appbundle --release --target-platform=$ANDROID_TARGETS --obfuscate --split-debug-info=$SYMBOLS/android
 
 echo "== Android APK (to'g'ridan-to'g'ri o'rnatish)"
-flutter build apk --release --split-per-abi --obfuscate --split-debug-info=$SYMBOLS/android
+flutter build apk --release --target-platform=$ANDROID_TARGETS --split-per-abi --obfuscate --split-debug-info=$SYMBOLS/android
 
 echo "== iOS (Xcode'da Product > Archive orqali yuklanadi)"
 if [[ "$(uname)" == "Darwin" ]]; then
