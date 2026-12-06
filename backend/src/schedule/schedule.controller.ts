@@ -4,6 +4,7 @@ import { IsOptional } from 'class-validator';
 import { AdminAuth } from '../common/decorators/auth.decorators';
 import { IsTimezone } from '../common/validators/is-timezone.validator';
 import {
+  AutoFillDto,
   ChannelRangeQueryDto,
   CopyDayDto,
   CreateSlotDto,
@@ -47,6 +48,12 @@ export class ScheduleController {
   @ApiOperation({ summary: "Bir nechta dasturni ketma-ket qo'shish (playlist)" })
   sequence(@Body() dto: SequenceDto) {
     return this.schedule.sequence(dto);
+  }
+
+  @Post('auto-fill')
+  @ApiOperation({ summary: "Jadvalni avtomatik to'ldirish: dasturlardan bir haftalik efir (bo'sh joylar)" })
+  autoFill(@Body() dto: AutoFillDto) {
+    return this.schedule.autoFill(dto);
   }
 
   @Post('copy-day')

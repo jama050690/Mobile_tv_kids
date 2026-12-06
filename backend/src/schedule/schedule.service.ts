@@ -13,7 +13,7 @@ import { localDayRangeUtc, parseAdminTime, secondsBetween, toLocalIso } from '..
 import { EventsService } from '../events/events.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlayoutCacheService } from '../redis/playout-cache.service';
-import { CopyDayDto, CreateSlotDto, SequenceDto, UpdateSlotDto } from './dto/schedule.dto';
+import { AutoFillDto, CopyDayDto, CreateSlotDto, SequenceDto, UpdateSlotDto } from './dto/schedule.dto';
 
 type Tx = Prisma.TransactionClient;
 
@@ -256,6 +256,149 @@ export class ScheduleService {
     await this.cache.invalidateChannel(channel.id);
     await this.events.emit({ type: 'schedule.updated', channelId: channel.id });
     return { sourceDate: dto.sourceDate, timezone: dto.timezone, results: summary };
+  }
+
+  /**
+   * Jadvalni avtomatik to'ldirish (bir tugma bilan bir hafta).
+   *
+   * Har kun uchun [dayStart, dayEnd) oynasi olinadi, undagi bo'sh joylar (mavjud slotlar orasidagi)
+   * dasturlar bilan orqama-orqa to'ldiriladi. Dasturlar aylanma (round-robin) navbatda olinadi —
+   * hammasi teng ko'rsatiladi, ketma-ket bir xil dastur takrorlanmaydi. Bo'shliqqa sig'maydigan
+   * dastur o'tkazib yuboriladi (qisqaroq dastur qidiriladi). O'tib ketgan vaqt to'ldirilmaydi.
+   */
+  async autoFill(dto: AutoFillDto) {
+    const channel = await this.getChannel(dto.channelId);
+    const tz = dto.timezone;
+    const days = dto.days ?? 7;
+    const gapMs = (dto.gapSec ?? 0) * 1000;
+    const [startH, startM] = (dto.dayStart ?? '07:00').split(':').map(Number);
+    const [endH, endM] = (dto.dayEnd ?? '21:00').split(':').map(Number);
+    if (endH * 60 + endM <= startH * 60 + startM) throw new BadRequestException("dayEnd dayStart'dan keyin bo'lishi kerak");
+
+    // 1) Dasturlar: faol, URL buzilmagan, jonli oqim emas, kanal yoshiga mos
+    const programs = (
+      await this.prisma.program.findMany({
+        where: {
+          isActive: true,
+          isLiveStream: false,
+          urlStatus: { not: UrlHealth.BROKEN },
+          durationSec: { gt: 0 },
+          ...(dto.programIds?.length ? { id: { in: dto.programIds } } : {}),
+        },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).filter((p) => isAgeSuitable(channel.ageGroup, p.ageRating));
+    if (programs.length === 0) {
+      throw new BadRequestException("Mos dastur topilmadi (faol, URL ishlaydigan va kanal yoshiga mos dastur kerak)");
+    }
+    const queue = dto.shuffle === false ? programs : this.shuffled(programs);
+    let qi = 0;
+    let lastId: string | undefined;
+
+    /** Navbatdagi, [maxSec] ga sig'adigan dastur (oldingisi bilan bir xil bo'lmasin) */
+    const pick = (maxSec: number): Program | undefined => {
+      for (let tries = 0; tries < queue.length; tries++) {
+        const p = queue[qi % queue.length];
+        qi++;
+        if (p.durationSec <= maxSec && (p.id !== lastId || queue.length === 1)) return p;
+      }
+      return undefined;
+    };
+
+    const firstDay = dto.startDate
+      ? DateTime.fromISO(dto.startDate, { zone: tz })
+      : DateTime.now().setZone(tz);
+    if (!firstDay.isValid) throw new BadRequestException("startDate noto'g'ri");
+    const nowMs = DateTime.utc().plus({ minutes: 1 }).startOf('minute').toMillis();
+
+    const summary = await this.prisma.$transaction(
+      async (tx) => {
+        await this.lockChannel(tx, channel.id);
+        const out: { date: string; created: number; deleted: number; filledSec: number }[] = [];
+        let rangeFrom: Date | undefined;
+        let rangeTo: Date | undefined;
+
+        for (let d = 0; d < days; d++) {
+          const day = firstDay.startOf('day').plus({ days: d });
+          const winStart = day.set({ hour: startH, minute: startM }).toMillis();
+          const winEnd = (endH === 24 ? day.plus({ days: 1 }) : day.set({ hour: endH, minute: endM })).toMillis();
+          const date = day.toISODate() as string;
+          const from = Math.max(winStart, nowMs); // o'tgan vaqtni to'ldirmaymiz
+          if (from >= winEnd) {
+            out.push({ date, created: 0, deleted: 0, filledSec: 0 });
+            continue;
+          }
+
+          let deleted = 0;
+          if (dto.replace) {
+            deleted = (
+              await tx.scheduleSlot.deleteMany({
+                where: { channelId: channel.id, startsAtUtc: { gte: new Date(from), lt: new Date(winEnd) } },
+              })
+            ).count;
+          }
+
+          // Oynadagi mavjud slotlar — ular orasidagi bo'shliqlarni to'ldiramiz
+          const existing = await tx.scheduleSlot.findMany({
+            where: { channelId: channel.id, startsAtUtc: { lt: new Date(winEnd) }, endsAtUtc: { gt: new Date(from) } },
+            orderBy: { startsAtUtc: 'asc' },
+            select: { startsAtUtc: true, endsAtUtc: true },
+          });
+          const busy = [...existing.map((s) => [s.startsAtUtc.getTime(), s.endsAtUtc.getTime()]), [winEnd, winEnd]];
+
+          const rows: Prisma.ScheduleSlotCreateManyInput[] = [];
+          let cursor = from;
+          for (const [bStart, bEnd] of busy) {
+            // Bo'shliq: [cursor, bStart)
+            while (cursor < bStart) {
+              const p = pick(Math.floor((bStart - cursor) / 1000));
+              if (!p) break; // hech narsa sig'maydi — keyingi bo'shliqqa
+              const start = new Date(cursor);
+              const end = new Date(cursor + p.durationSec * 1000);
+              rows.push({ channelId: channel.id, programId: p.id, startsAtUtc: start, endsAtUtc: end, status: this.statusFor(start, end) });
+              lastId = p.id;
+              cursor = end.getTime() + gapMs;
+            }
+            cursor = Math.max(cursor, bEnd);
+          }
+
+          if (rows.length) {
+            await tx.scheduleSlot.createMany({ data: rows });
+            const first = rows[0].startsAtUtc as Date;
+            const last = rows[rows.length - 1].endsAtUtc as Date;
+            if (!rangeFrom || first < rangeFrom) rangeFrom = first;
+            if (!rangeTo || last > rangeTo) rangeTo = last;
+          }
+          const filledSec = rows.reduce(
+            (sum, r) => sum + secondsBetween(r.startsAtUtc as Date, r.endsAtUtc as Date),
+            0,
+          );
+          out.push({ date, created: rows.length, deleted, filledSec: Math.round(filledSec) });
+        }
+        return { out, rangeFrom, rangeTo };
+      },
+      { timeout: 60_000 },
+    );
+
+    if (summary.rangeFrom && summary.rangeTo) await this.afterChange(channel.id, summary.rangeFrom, summary.rangeTo);
+    else if (dto.replace) await this.afterChange(channel.id, firstDay.toJSDate(), firstDay.plus({ days }).toJSDate());
+    return {
+      channelId: channel.id,
+      timezone: tz,
+      programsUsed: programs.length,
+      created: summary.out.reduce((n, r) => n + r.created, 0),
+      results: summary.out,
+    };
+  }
+
+  /** Fisher–Yates aralashtirish (asl massiv o'zgarmaydi) */
+  private shuffled<T>(arr: T[]): T[] {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
   }
 
   /**

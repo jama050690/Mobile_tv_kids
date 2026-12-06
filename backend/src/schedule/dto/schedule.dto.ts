@@ -130,3 +130,62 @@ export class ChannelRangeQueryDto {
   @IsTimezone()
   tz?: string;
 }
+
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+
+/**
+ * Jadvalni avtomatik to'ldirish: dasturlar ro'yxatidan har kun [dayStart, dayEnd)
+ * oynasidagi bo'sh joylar orqama-orqa to'ldiriladi.
+ */
+export class AutoFillDto {
+  @IsUUID()
+  channelId: string;
+
+  /** Birinchi kun (YYYY-MM-DD, timezone bo'yicha). Berilmasa — bugun */
+  @IsOptional()
+  @Matches(DATE_RE)
+  startDate?: string;
+
+  /** Necha kun to'ldiriladi (standart 7 — bir hafta) */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  days?: number;
+
+  @IsTimezone()
+  timezone: string;
+
+  /** Efir oynasi (mahalliy vaqt). Standart 07:00–21:00 — ilovadagi tungi rejimga mos */
+  @IsOptional()
+  @Matches(HHMM_RE)
+  dayStart?: string;
+
+  @IsOptional()
+  @Matches(HHMM_RE)
+  dayEnd?: string;
+
+  /** Faqat shu dasturlar. Berilmasa — kanal yoshiga mos barcha faol, URL'i ishlaydigan dasturlar */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('all', { each: true })
+  programIds?: string[];
+
+  /** Tartibni aralashtirish (standart true) */
+  @IsOptional()
+  @IsBoolean()
+  shuffle?: boolean;
+
+  /** true — oynadagi mavjud slotlar o'chirilib, qaytadan to'ldiriladi. false — faqat bo'sh joylar */
+  @IsOptional()
+  @IsBoolean()
+  replace?: boolean;
+
+  /** Dasturlar orasidagi tanaffus (soniya) */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(3600)
+  gapSec?: number;
+}
