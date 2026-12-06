@@ -1,0 +1,42 @@
+/* Maxfiylik siyosati sahifasi (privacy.html). Alohida fayl — nginx CSP inline stilga ruxsat bermaydi. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1d2433;
+  --dim: #5b6475;
+  --accent: #2f6fed;
+  --line: #e3e7ee;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121826;
+    --fg: #e8ecf3;
+    --dim: #9aa4b5;
+    --accent: #7aa7ff;
+    --line: #263046;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+nav { display: flex; gap: 8px; margin-bottom: 24px; }
+nav a {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--fg);
+  text-decoration: none;
+  font-weight: 600;
+}
+nav a:hover { border-color: var(--accent); color: var(--accent); }
+h1 { font-size: 28px; line-height: 1.25; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 28px 0 8px; }
+.meta { color: var(--dim); margin: 0 0 24px; }
+section + section { margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--line); }
+ul { padding-left: 22px; }
+a { color: var(--accent); }
