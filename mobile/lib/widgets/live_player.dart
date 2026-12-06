@@ -59,6 +59,7 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
   bool _overlay = true;
   int _token = 0; // har yangi yuklashda oshadi — eski javoblar e'tiborsiz qoldiriladi
   int _seenRevision = 0;
+  bool _eyeBreak = false; // pleer ko'rgan oxirgi tanaffus holati
 
   Timer? _refreshTimer, _retryTimer, _driftTimer, _watchTimer, _tickTimer, _overlayTimer, _debounce;
 
@@ -70,9 +71,8 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
     _load();
     _driftTimer = Timer.periodic(const Duration(seconds: 20), (_) => _correctDrift());
     _watchTimer = Timer.periodic(const Duration(seconds: 15), (_) => _countWatchTime());
-    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _overlay) setState(() {}); // progress/qolgan vaqt jonli yangilansin
-    });
+    _eyeBreak = _settings.onEyeBreak;
+    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
     _hideOverlayLater();
   }
 
@@ -198,7 +198,7 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
         await vc.seekTo(Duration(milliseconds: (_expectedPositionSec() * 1000).round()));
       }
       await vc.setVolume(_settings.muted ? 0 : 1);
-      if (_settings.timeIsUp) return; // limit tugagan — o'ynatmaymiz
+      if (_settings.timeIsUp || _settings.onEyeBreak) return; // limit/tanaffus — o'ynatmaymiz
       await vc.play();
       WakelockPlus.enable();
       if (mounted) setState(() {});
@@ -258,14 +258,42 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
   //  Ota-ona nazorati: kunlik limit
   // =====================================================================
 
-  void _countWatchTime() {
+  Future<void> _countWatchTime() async {
     if (_vc?.value.isPlaying ?? false) {
-      _settings.addWatched(15);
-      if (_settings.timeIsUp) {
+      await _settings.addWatched(15);
+      if (_settings.timeIsUp || _settings.onEyeBreak) {
         _vc?.pause();
         WakelockPlus.disable();
       }
     }
+  }
+
+  // =====================================================================
+  //  Ko'z dam olishi
+  // =====================================================================
+
+  /// Har soniyada: overlay/sanoqni yangilash va tanaffus boshlanishi/tugashini kuzatish
+  void _onTick() {
+    if (!mounted) return;
+    final onBreak = _settings.onEyeBreak;
+    if (onBreak != _eyeBreak) {
+      _eyeBreak = onBreak;
+      if (onBreak) {
+        _vc?.pause();
+        WakelockPlus.disable();
+      } else {
+        _load(); // tanaffus tugadi — efirdagi joyga qaytamiz
+      }
+      setState(() {});
+    } else if (_overlay || onBreak) {
+      setState(() {}); // progress / tanaffus sanog'i jonli yangilansin
+    }
+  }
+
+  Future<void> _skipEyeBreak() async {
+    if (!await verifyParent(context)) return;
+    await _settings.endEyeBreak();
+    _onTick();
   }
 
   Future<void> _unlockTime() async {
@@ -304,6 +332,7 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final s = context.watch<SettingsStore>().s;
     final timeUp = context.select<SettingsStore, bool>((st) => st.timeIsUp);
+    final eyeUntil = context.select<SettingsStore, DateTime?>((st) => st.eyeBreakUntil);
 
     // SSE: admin shu kanal (yoki hamma kanallar) jadvalini o'zgartirdi -> qayta so'raymiz
     final guide = context.watch<GuideStore>();
@@ -339,9 +368,11 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
             _poster(),
           if (timeUp)
             _timeUpView(s)
+          else if (eyeUntil != null)
+            _eyeBreakView(s, eyeUntil)
           else if (!ready || _now?.status != OnAirStatus.playing)
             _statusView(s, vc),
-          if (ready && vc.value.isBuffering && !timeUp) const Center(child: CircularProgressIndicator()),
+          if (ready && vc.value.isBuffering && !timeUp && eyeUntil == null) const Center(child: CircularProgressIndicator()),
           AnimatedOpacity(
             opacity: _overlay || !ready ? 1 : 0,
             duration: const Duration(milliseconds: 250),
@@ -428,6 +459,37 @@ class _LivePlayerState extends State<LivePlayer> with WidgetsBindingObserver {
           OutlinedButton.icon(onPressed: _unlockTime, icon: const Icon(Icons.lock_open_rounded), label: Text(s.t('unlock'))),
         ]),
       );
+
+  /// "Ko'zlarimiz dam olsin" ekrani — 5 daqiqalik teskari sanoq
+  Widget _eyeBreakView(S s, DateTime until) {
+    final left = until.difference(DateTime.now());
+    final sec = left.isNegative ? 0 : left.inSeconds;
+    final clock = '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}';
+    final total = SettingsStore.eyeBreakDuration.inSeconds;
+    return Container(
+      color: Colors.black.withValues(alpha: 0.9),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(20),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.visibility_rounded, size: 48, color: AppTheme.accent),
+          const SizedBox(height: 10),
+          Text(s.t('eyeTitle'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          Text(s.t('eyeTip'), textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textDim)),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: 220,
+            child: LinearProgressIndicator(value: 1 - sec / total, minHeight: 8, borderRadius: BorderRadius.circular(4)),
+          ),
+          const SizedBox(height: 8),
+          Text(s.f('eyeLeft', {'t': clock}), style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          TextButton.icon(onPressed: _skipEyeBreak, icon: const Icon(Icons.lock_open_rounded, size: 18), label: Text(s.t('unlock'))),
+        ]),
+      ),
+    );
+  }
 
   Widget _overlayView(S s) {
     final ch = widget.channel;
