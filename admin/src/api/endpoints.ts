@@ -6,6 +6,7 @@ import type {
   Admin,
   Channel,
   CopyDayResult,
+  AutoFillResult,
   GuideResponse,
   HealthResponse,
   LoginResponse,
@@ -113,6 +114,17 @@ export const scheduleApi = {
     api<SequenceResult>('/admin/schedule/sequence', { method: 'POST', body }),
   copyDay: (body: { channelId: string; sourceDate: string; targetDates: string[]; timezone: string; replace?: boolean }) =>
     api<CopyDayResult>('/admin/schedule/copy-day', { method: 'POST', body }),
+  autoFill: (body: {
+    channelId: string;
+    startDate?: string;
+    days?: number;
+    timezone: string;
+    dayStart?: string;
+    dayEnd?: string;
+    shuffle?: boolean;
+    replace?: boolean;
+    gapSec?: number;
+  }) => api<AutoFillResult>('/admin/schedule/auto-fill', { method: 'POST', body }),
   clearRange: (channelId: string, from: string, to: string) =>
     api<{ deleted: number }>('/admin/schedule', { method: 'DELETE', query: { channelId, from, to } }),
   validate: (channelId: string, from: string, to: string, tz?: string) =>

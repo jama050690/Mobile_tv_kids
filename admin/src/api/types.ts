@@ -155,6 +155,14 @@ export interface CopyDayResult {
   results: { date: string; created: number; deleted: number }[];
 }
 
+export interface AutoFillResult {
+  channelId: string;
+  timezone: string;
+  programsUsed: number;
+  created: number;
+  results: { date: string; created: number; deleted: number; filledSec: number }[];
+}
+
 export interface ValidationResult {
   channelId: string;
   fromUtc: string;

@@ -10,6 +10,7 @@ import { Empty, ErrorBox, PageHeader, SlotStatusBadge, Spinner, UrlBadge } from 
 import { fmtDuration } from '../../lib/format';
 import { useLoad, useServerEvents, useStoredState } from '../../lib/hooks';
 import { addDays, dayRangeUtc, DEFAULT_TZ, fmtDayTitle, fmtTime, offsetLabel, todayIn } from '../../lib/time';
+import { AutoFillModal } from './AutoFillModal';
 import { CopyDayModal } from './CopyDayModal';
 import { SequenceModal } from './SequenceModal';
 import { SlotModal } from './SlotModal';
@@ -23,6 +24,7 @@ type ModalState =
   | { kind: 'slot'; slot: Slot | null; startMs?: number }
   | { kind: 'sequence'; startMs: number }
   | { kind: 'copy' }
+  | { kind: 'auto' }
   | null;
 
 /**
@@ -204,6 +206,9 @@ export function SchedulePage() {
             </button>
             <button className="btn" onClick={() => setModal({ kind: 'sequence', startMs: nextFreeStart() })}>
               ☰ Ketma-ket
+            </button>
+            <button className="btn" onClick={() => setModal({ kind: 'auto' })} disabled={!channelId}>
+              ✨ Avto-to‘ldirish
             </button>
             <button className="btn" onClick={() => setModal({ kind: 'copy' })} disabled={!sorted.length}>
               ⧉ Nusxalash
@@ -389,6 +394,24 @@ export function SchedulePage() {
             setModal(null);
             ui.success(`${r.created} ta slot qo‘shildi (${fmtTime(r.fromUtc, tz)}–${fmtTime(r.toUtc, tz)})`);
             showWarnings(r.warnings);
+            refresh();
+          }}
+        />
+      )}
+
+      {modal?.kind === 'auto' && (
+        <AutoFillModal
+          channelId={channelId}
+          tz={tz}
+          startDate={date}
+          onClose={() => setModal(null)}
+          onDone={(r) => {
+            setModal(null);
+            const deleted = r.results.reduce((s, x) => s + x.deleted, 0);
+            const days = r.results.filter((x) => x.created > 0).length;
+            ui.success(
+              `Avto-to‘ldirildi: +${r.created} slot, ${days} kun, ${r.programsUsed} ta dastur${deleted ? `, ${deleted} ta eski o‘chirildi` : ''}`,
+            );
             refresh();
           }}
         />
