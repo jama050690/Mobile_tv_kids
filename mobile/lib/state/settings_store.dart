@@ -25,6 +25,13 @@ class SettingsStore extends ChangeNotifier {
   static const _kWatchedSec = 'watchedSec';
   static const _kChildName = 'childName';
   static const _kChildAge = 'childAge';
+  static const _kEyeMinutes = 'eyeBreakMinutes';
+  static const _kEyeSec = 'eyeWatchedSec';
+  static const _kEyeLastTick = 'eyeLastTickMs';
+  static const _kEyeBreakUntil = 'eyeBreakUntilMs';
+
+  /// Tanaffus davomiyligi
+  static const eyeBreakDuration = Duration(minutes: 5);
 
   static Future<SettingsStore> load() async => SettingsStore(await SharedPreferences.getInstance());
 
@@ -124,8 +131,56 @@ class SettingsStore extends ChangeNotifier {
     _rollWatchDay();
     final wasUp = timeIsUp;
     await _prefs.setInt(_kWatchedSec, (_prefs.getInt(_kWatchedSec) ?? 0) + sec);
-    // Faqat limit tugagan paytda ekranni qayta chizamiz (har soniyada emas)
-    if (!wasUp && timeIsUp) notifyListeners();
+    final eyeStarted = await _countEye(sec);
+    // Faqat limit tugagan yoki tanaffus boshlangan paytda ekranni qayta chizamiz (har soniyada emas)
+    if ((!wasUp && timeIsUp) || eyeStarted) notifyListeners();
+  }
+
+  // ---- Ko'z dam olishi ----
+
+  /// Necha daqiqa uzluksiz ko'rgandan keyin tanaffus. 0 — o'chirilgan. Standart: 30.
+  int get eyeBreakMinutes => _prefs.getInt(_kEyeMinutes) ?? 30;
+  Future<void> setEyeBreakMinutes(int v) async {
+    await _prefs.setInt(_kEyeMinutes, v);
+    await _prefs.setInt(_kEyeSec, 0); // yangi interval — hisob boshidan
+    notifyListeners();
+  }
+
+  /// Tanaffus tugaydigan vaqt (tanaffus bo'lmasa — null).
+  /// Prefs'da saqlanadi: ilovani yopib-ochish bilan tanaffusni chetlab o'tib bo'lmaydi.
+  DateTime? get eyeBreakUntil {
+    final ms = _prefs.getInt(_kEyeBreakUntil);
+    if (ms == null) return null;
+    final until = DateTime.fromMillisecondsSinceEpoch(ms);
+    return until.isAfter(DateTime.now()) ? until : null;
+  }
+
+  bool get onEyeBreak => eyeBreakUntil != null;
+
+  /// Ota-ona PIN bilan tanaffusni tugatadi
+  Future<void> endEyeBreak() async {
+    await _prefs.remove(_kEyeBreakUntil);
+    await _prefs.setInt(_kEyeSec, 0);
+    notifyListeners();
+  }
+
+  /// Uzluksiz ko'rish hisobini yuritadi. Tanaffus boshlansa — true.
+  Future<bool> _countEye(int sec) async {
+    final mins = eyeBreakMinutes;
+    if (mins <= 0 || onEyeBreak) return false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = _prefs.getInt(_kEyeLastTick) ?? 0;
+    // 5 daqiqadan ko'p ko'rilmagan bo'lsa — bola allaqachon dam olgan, hisob boshidan
+    var total = now - last > eyeBreakDuration.inMilliseconds ? 0 : (_prefs.getInt(_kEyeSec) ?? 0);
+    total += sec;
+    await _prefs.setInt(_kEyeLastTick, now);
+    if (total >= mins * 60) {
+      await _prefs.setInt(_kEyeSec, 0);
+      await _prefs.setInt(_kEyeBreakUntil, now + eyeBreakDuration.inMilliseconds);
+      return true;
+    }
+    await _prefs.setInt(_kEyeSec, total);
+    return false;
   }
 
   /// Ota-ona PIN bilan bugungi hisobni nolga tushiradi
