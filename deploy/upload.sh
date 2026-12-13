@@ -46,6 +46,7 @@ rsync -az --delete -e "$RSYNC_SSH" \
   --exclude '*.pem' \
   --exclude 'keys/' \
   --exclude 'mobile/' \
+  --exclude '.claude/' \
   "$ROOT/" "$TARGET:$DIR/"
 # mobile/ — Flutter ilova serverga kerak emas (build bilan bir necha GB)
 
