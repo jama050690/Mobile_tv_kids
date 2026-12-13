@@ -102,13 +102,11 @@ class _KidsTvAppState extends State<KidsTvApp> with WidgetsBindingObserver {
       title: settings.s.t('appName'),
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
-      // TV'ga kirishdan oldin: onboarding -> bolajon ismi -> efir
+      // TV'ga kirishdan oldin: onboarding (faqat til) -> efir
       home: !settings.onboarded
           ? const OnboardingScreen()
-          : !settings.hasChild
-              ? const ChildSetupScreen()
-              // 21:00 — 07:00: TV yopiq, okean va baliqlar
-              : const NightGate(child: HomeShell()),
+          // 21:00 — 07:00: TV yopiq, okean va baliqlar
+          : const NightGate(child: HomeShell()),
     );
   }
 }

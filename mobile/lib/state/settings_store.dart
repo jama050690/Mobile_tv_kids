@@ -33,7 +33,13 @@ class SettingsStore extends ChangeNotifier {
   /// Tanaffus davomiyligi
   static const eyeBreakDuration = Duration(minutes: 5);
 
-  static Future<SettingsStore> load() async => SettingsStore(await SharedPreferences.getInstance());
+  static Future<SettingsStore> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Eski versiyalarda saqlangan ism/yoshni o'chiramiz — bola haqida shaxsiy ma'lumot saqlanmaydi
+    await prefs.remove(_kChildName);
+    await prefs.remove(_kChildAge);
+    return SettingsStore(prefs);
+  }
 
   // ---- Asosiy ----
   bool get onboarded => _prefs.getBool(_kOnboarded) ?? false;
@@ -64,19 +70,9 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ---- Bolajon: faqat ism (onboarding'da so'raladi, yosh so'ralmaydi) ----
-  String get childName => (_prefs.getString(_kChildName) ?? '').trim();
-  bool get hasChild => childName.isNotEmpty;
-
-  /// Xabarlarda murojaat: ism bo'lmasa — "bolajon"
-  String get displayName => childName.isNotEmpty ? childName : s.t('kid');
-
-  Future<void> setChild({required String name}) async {
-    await _prefs.setString(_kChildName, name.trim());
-    // Eski versiyada saqlangan yoshni o'chiramiz — endi kerak emas
-    await _prefs.remove(_kChildAge);
-    notifyListeners();
-  }
+  // ---- Bolajon: ism ham, yosh ham so'ralmaydi ----
+  /// Xabarlarda murojaat: doim "bolajon" / "малыш" / "little one"
+  String get displayName => s.t('kid');
 
   // ---- Sevimlilar ----
   Set<String> get favorites => (_prefs.getStringList(_kFavorites) ?? const []).toSet();

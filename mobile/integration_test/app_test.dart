@@ -43,17 +43,9 @@ void main() {
     await app.main();
     await wait(t, 3);
 
-    // 2) Onboarding — til tanlash
-    expect(await waitFor(t, find.text('Davom etish')), isTrue, reason: 'Til tanlash ekrani chiqmadi');
+    // 2) Onboarding — faqat til tanlash (ism/yosh so'ralmaydi)
+    expect(await waitFor(t, find.text('Boshlash')), isTrue, reason: 'Til tanlash ekrani chiqmadi');
     debugPrint('E2E: 1/6 til ekrani OK');
-    await t.tap(find.text('Davom etish'));
-
-    // 2b) Onboarding — bolajon ismi (yosh so'ralmaydi)
-    expect(await waitFor(t, find.byKey(const ValueKey('childName'))), isTrue, reason: 'Ism ekrani chiqmadi');
-    await t.enterText(find.byKey(const ValueKey('childName')), 'Ali');
-    await t.testTextInput.receiveAction(TextInputAction.done);
-    await wait(t, 1);
-    debugPrint('E2E: 1b/6 ism OK');
     // 3) Mintaqa so'ralmaydi — /regions/resolve orqali fonda avto-aniqlanadi
     await t.tap(find.text('Boshlash'));
     debugPrint('E2E: 2/6 mintaqa avto-aniqlash (ekransiz) OK');
